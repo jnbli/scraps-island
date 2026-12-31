@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Scraps Island</title>
+<meta name="claude:search" content="A side-scrolling survival game about extreme frugality. Walk an island, make ketchup soup, merge soap slivers, flip torn dish gloves and last long enough for a caseworker to call back. Cardboard-sign visual style.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#c9a773;--card:#e8d3a8;--ink:#2b2118;--red:#a82c1d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#221a12;--card:#3a2d1f;--ink:#f1e2c4;--red:#ff7b66}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#221a12;--card:#3a2d1f;--ink:#f1e2c4;--red:#ff7b66}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 'Atkinson Hyperlegible',sans-serif}
+main{max-width:680px;margin:auto;padding:12px}
+h1{font:2rem 'Permanent Marker',cursive;margin:0}
+canvas{width:100%;border:3px solid var(--ink);display:block;cursor:pointer;touch-action:manipulation}
+.p{background:var(--card);padding:8px 10px;margin-top:8px}
+.s{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+meter{width:100%}
+button{font:700 15px 'Atkinson Hyperlegible',sans-serif;background:var(--card);color:var(--ink);border:2px solid var(--ink);padding:8px 10px;margin:6px 6px 0 0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--red)}
+#log{min-height:3em;color:var(--red);font-weight:700}
+</style></head><body><main>
+<h1>Scraps Island</h1>
+<div>Survive to day 5, fill your starter pack, and get the caseworker to call back.</div>
+<div class="p s" id="stats"></div>
+<canvas id="c" width="640" height="300" aria-label="Game scene"></canvas>
+<div class="p" id="log" aria-live="polite"></div>
+<div id="acts"></div>
+<div class="p" id="bag"></div>
+<div>Tap the scene or use the arrow keys to walk. Walk off an edge to travel.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),g=$('c').getContext('2d'),R=Math.random;
+let S,x,tx,scene,msg;
+const has=k=>S.i[k]>0,add=(k,n=1)=>S.i[k]=(S.i[k]||0)+n;
+function st(f=0,w=0,c=0,h=0){S.food+=f;S.warm+=w;S.clean+=c;S.hp+=h;for(const k of['food','warm','clean','hp'])S[k]=Math.max(0,Math.min(100,S[k]))}
+const cash=c=>c<=S.money?(S.money-=c,true):(msg='You are short. You have '+S.money+'¢.',false);
+
+// each action: [label, function, hours, show-if]
+const W=[
+{n:'Your camp',sky:'#8fb4c4',b:'#8a6b45',sign:'HOME (box)',a:[
+['Sleep until morning',night,0],
+['Rub two soap slivers into a sock',()=>{if(S.i.sliver>1){S.i.sliver-=2;add('scrubber');msg='Behold: the Soap Sock. Luxury.'}else msg='You need 2 slivers.'},1,()=>!has('scrubber')],
+['Scrub with the Soap Sock',()=>{st(0,-5,35);msg='Clean-ish. The water was rude.'},1,()=>has('scrubber')],
+['Flip your spare glove inside out',()=>{S.torn=false;S.flip=true;msg='A left glove is now a right glove. Economy is restored.'},1,()=>S.torn&&!S.flip],
+['Cut a trash bag into a poncho',()=>{if(has('bag')){S.i.bag--;add('poncho');msg='Couture. Also waterproof.'}else msg='No trash bag. The hotel has some.'},1,()=>!has('poncho')],
+['Sprout seeds in a rinsed zip bag',()=>{if(has('sprout')){S.i.sprout=0;st(25);msg='You ate your farm.'}else if(has('seeds')){S.i.seeds--;add('sprout');msg='Planted. Eat them next visit.'}else msg='Get free seeds at the library.'},1]]},
+{n:'Burger joint',sky:'#d9a05b',b:'#a82c1d',sign:'BURGERS',a:[
+['Pocket ketchup and salt packets',()=>{add('ketchup',3);st(0,0,0,R()<.2?-5:0);msg='3 packets. The cashier saw. The cashier will remember.'},1],
+['Eat leftover fries off a tray',()=>{st(18,0,-6);if(R()<.3){st(-10,0,0,-15);msg='Those fries had a history. Stomach trouble.'}else msg='Cold fries. A feast.'},1],
+['Take a wad of napkins',()=>{add('napkin',4);msg='Toilet paper, tissue and stationery in one.'},1]]},
+{n:'Hotel Grandeur',sky:'#a9c0d6',b:'#d8c9a3',sign:'HOTEL',a:[
+['Sneak soap and toilet paper',()=>{if(R()<.25){st(-5,-10,0,-10);msg='Security! You flee into the cold with nothing.'}else{add('sliver');add('tp');msg='One tiny soap, one roll. Heist of the century.'}},2],
+['Raid the dumpster for a trash bag',()=>{add('bag');dirty(8);msg='One fine bag. Smells of shrimp.'},1],
+['Lurk at the breakfast buffet',()=>{if(S.clean<45){msg='Too grimy to pass as a guest. Wash first.'}else if(R()<.7){st(40);msg='You said “room 214” with total confidence.'}else{st(0,0,0,-8);msg='Room 214 came downstairs. Awkward.'}},2]]},
+{n:'Public library',sky:'#9ccbb5',b:'#7d4b3a',sign:'LIBRARY: FREE',a:[
+['Get a library card',()=>{add('card');msg='Free internet, warmth and a bathroom. Top of the pack.'},2,()=>!has('card')],
+['Warm up and use the restroom',()=>{st(0,30,10);msg='Nobody asks you to buy anything. Bliss.'},2,()=>has('card')],
+['Charge your phone',()=>{S.phone=true;msg='Phone at 100%. Guard it.'},2,()=>has('card')],
+['Take free seeds',()=>{add('seeds');msg='Free seeds. Future salad.'},1,()=>has('card')],
+['Copy the caseworker’s number into a notebook',()=>{add('notebook');msg='Ink does not run out of battery.'},1,()=>has('card')&&!has('notebook')],
+['Call the caseworker',call,1,()=>has('notebook')]]},
+{n:'Coffee shop',sky:'#c8b4d0',b:'#4d6b52',sign:'BEAN $7',a:[
+['Ask for free hot water',()=>{add('water');msg='A cup of hot water. Potential.'},1],
+['Make ketchup tomato soup',()=>{if(S.i.ketchup>1&&has('water')){S.i.ketchup-=2;S.i.water--;st(22,15);msg='“Heirloom tomato bisque, rustic table service.”'}else msg='Needs 1 hot water and 2 ketchup packets.'},1],
+['Stretch a used tea bag',()=>{if(has('water')){S.i.water--;st(3,18);msg='Third steep. Notes of memory.'}else msg='Get hot water first.'},1]]},
+{n:'Festival lot',sky:'#e58f7b',b:'#555b6e',sign:'FEST $400',a:[
+['Collect cans for the refund',()=>{const c=20+(R()*50|0);S.money+=c;if(!S.torn){dirty(3);if(R()<.3){S.torn=true;S.gl--;msg='+'+c+'¢. RIP. A dish glove split.'}else msg='+'+c+'¢, hands protected.'}else{dirty(18);st(0,0,0,-5);msg='+'+c+'¢, bare-handed. Regrettable.'}},2],
+['Buy clean socks (90¢)',()=>{if(cash(90)){add('socks');st(0,12,5);msg='Dry feet. Tomorrow you can still walk.'}},1,()=>(S.i.socks||0)<2],
+['Buy earplugs (60¢)',()=>{if(cash(60)){add('plugs');msg='Silence, at last affordable.'}},1,()=>!has('plugs')],
+['Stand on a cooler and watch the show',()=>{st(-5,-5,0,10);msg='Front row, if the fence were the row. Spirits up.'},2]]}];
+
+function dirty(n){st(0,0,-n)}
+const pack=()=>[['Library card',has('card')],['Notebook',has('notebook')],['2 socks',(S.i.socks||0)>1],['Earplugs',has('plugs')],['Poncho',has('poncho')],['Soap Sock',has('scrubber')]];
+function call(){const m=pack().filter(p=>!p[1]).map(p=>p[0]);
+if(!S.phone)msg='Dead phone. Charge it first.';
+else if(S.day<5){S.phone=false;msg='Voicemail. “Your call is important.” Try again from day 5.'}
+else if(m.length)msg='She asks if you’re ready. Still missing: '+m.join(', ')+'.';
+else{S.over=1;msg='SHE CALLED BACK. The rarest item on the island. You win on day '+S.day+' with '+S.money+'¢.'}}
+function night(){const rain=R()<.4;
+st(-25,-(rain?(has('poncho')?15:40):20)+(has('tp')?5:0),-12);
+if(has('tp'))S.i.tp--;else if(has('napkin')){S.i.napkin--;st(0,0,6)}
+if(!has('plugs'))st(0,0,0,-5);
+for(const k of['food','warm','clean'])if(S[k]<15)st(0,0,0,-20);
+S.day++;S.time=12;S.phone=false;
+msg=(rain?'Rain all night. ':'Dry night. ')+'Day '+S.day+'.';
+if(S.gl<1&&S.torn){S.gl=2;S.torn=S.flip=false;msg+=' You found a fresh pair of dish gloves.'}
+if(S.hp<=0){S.over=1;msg='You collapsed on day '+S.day+'. A stranger takes you to a shelter. Start over.'}}
+
+function near(){return Math.abs(x-420)<110}
+function ui(){
+$('stats').innerHTML=[['Food',S.food],['Warmth',S.warm],['Clean',S.clean],['Health',S.hp]].map(([n,v])=>`<label>${n}<meter min="0" max="100" low="30" optimum="90" high="60" value="${v}"></meter></label>`).join('');
+$('log').textContent=msg;
+$('bag').textContent=`Day ${S.day}, ${S.time} daylight hours, ${S.money}¢. Gloves: ${S.torn?'torn':'usable'}. Bag: ${Object.entries(S.i).filter(e=>e[1]>0).map(([k,v])=>k+' ×'+v).join(', ')||'lint'}. Starter pack: ${pack().map(p=>(p[1]?'✅':'⬜')+p[0]).join(' ')}`;
+const d=$('acts');d.innerHTML='';
+const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;d.append(b)};
+if(S.over)return btn('Play again',start);
+if(!near())return btn('Walk to '+W[scene].n,()=>tx=420);
+W[scene].a.forEach(([t,f,h,show])=>{if(show&&!show())return;btn(t+(h?` (${h}h)`:''),()=>{
+if(h>S.time)msg='Too dark. Go to camp and sleep.';else{S.time-=h;f();if(h)st(-h*2,-h);if(S.hp<=0){S.over=1;msg='You collapsed. A stranger takes you to a shelter. Start over.'}}ui()})})}
+
+function box(a,b,w,h,c){g.fillStyle=c;g.fillRect(a,b,w,h);g.strokeStyle='#2b2118';g.lineWidth=3;g.strokeRect(a,b,w,h)}
+function text(t,a,b,s,c='#2b2118'){g.fillStyle=c;g.font=s+"px 'Permanent Marker',cursive";g.textAlign='center';g.fillText(t,a,b)}
+function draw(t){const w=W[scene],dark=S.time<3;
+box(0,0,640,300,dark?'#3b3d63':w.sky);box(-5,240,650,70,'#766a5c');
+if(scene){box(320,80,200,160,w.b);box(395,170,50,70,'#2b2118');for(const a of[340,460])box(a,160,35,35,'#f6dd7a')}
+else{box(350,165,140,75,w.b);box(380,190,45,50,'#2b2118')}
+box(345,100,150,35,'#e8d3a8');text(w.sign,420,125,20);
+const moving=Math.abs(tx-x)>3,leg=moving?Math.sin(t/80)*9:0;
+g.lineWidth=6;g.strokeStyle='#2b2118';g.beginPath();g.moveTo(x,225);g.lineTo(x-8-leg,258);g.moveTo(x,225);g.lineTo(x+8+leg,258);g.stroke();
+box(x-13,190,26,38,has('poncho')?'#222':'#6f7f4f');box(x-11,166,22,24,'#d9a47a');box(x-13,158,26,12,'#a82c1d');
+g.fillStyle='#2b2118';g.fillRect(x-6,176,3,4);g.fillRect(x+4,176,3,4);
+if(S.clean<35){text('~',x-24,180,22);text('~',x+24,170,22)}
+text(w.n,320,30,24,dark?'#fff':'#2b2118');
+if(scene>0)text('< '+W[scene-1].n,70,285,14,'#fff');if(scene<5)text(W[scene+1].n+' >',560,285,14,'#fff')}
+function loop(t){const was=near();
+if(!S.over){x+=Math.max(-4,Math.min(4,tx-x));
+if(x<=15&&scene>0){scene--;x=tx=600;ui()}else if(x>=625&&scene<5){scene++;x=tx=40;ui()}else if(was!==near())ui()}
+draw(t);requestAnimationFrame(loop)}
+function start(){S={food:60,warm:60,clean:50,hp:100,money:0,day:1,time:12,i:{},gl:2,torn:false,flip:false};scene=0;x=tx=200;msg='Day 1. You own one box, two dish gloves and a dream.';ui()}
+$('c').onclick=e=>{const r=e.target.getBoundingClientRect(),p=(e.clientX-r.left)/r.width*640;tx=p<60?0:p>580?640:p};
+onkeydown=e=>{if(e.key==='ArrowLeft'){tx=Math.max(0,x-40);e.preventDefault()}if(e.key==='ArrowRight'){tx=Math.min(640,x+40);e.preventDefault()}};
+start();requestAnimationFrame(loop);
+</script></body></html>
